@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#03131d" />
+    <meta name="description" content="등불이 꺼지기 전에 더 깊이 내려가는 한 손가락 심해 탐험 게임, 심해 등불." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2306202f'/%3E%3Ccircle cx='42' cy='22' r='7' fill='%23ffd27a'/%3E%3Cpath d='M42 30c-6-4-12-4-16 0 4 4 10 4 16 0z' fill='%23ffd27a'/%3E%3Ccircle cx='24' cy='38' r='3' fill='%23fff6d8'/%3E%3C/svg%3E" />
+    <title>심해 등불 — Deep Lantern</title>
+    <style>
+      :root {
+        --ink: #eefaff;
+        --ink-soft: #a9cdd9;
+        --ink-dim: #7fa8b6;
+        --amber: #ffd27a;
+        --amber-deep: #ffb347;
+        --cyan: #6ff3ff;
+        --panel: rgba(5, 24, 36, 0.78);
+        --panel-border: rgba(160, 232, 255, 0.16);
+        --font: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, -apple-system, sans-serif;
+      }
+
+      * { box-sizing: border-box; }
+
+      html, body {
+        margin: 0;
+        height: 100%;
+        background: #020b12;
+        color: var(--ink);
+        font-family: var(--font);
+        overflow: hidden;
+        overscroll-behavior: none;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body {
+        position: fixed;
+        inset: 0;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-touch-callout: none;
+      }
+
+      #game {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+      }
+
+      button { font: inherit; color: inherit; }
+      [hidden] { display: none !important; }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      /* ---------- HUD ---------- */
+      .hud {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        pointer-events: none;
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 0.3s ease, visibility 0.3s;
+      }
+      body[data-scene="playing"] .hud,
+      body[data-scene="paused"] .hud {
+        opacity: 1;
+        visibility: visible;
+      }
+
+      .hud-top {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: start;
+        gap: 10px;
+        padding: calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));
+      }
+
+      .hud-card {
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        border-radius: 18px;
+        padding: 8px 16px 9px;
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        display: flex;
+        flex-direction: column;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+      }
+      .score-card { justify-self: start; min-width: 108px; }
+      .depth-card { justify-self: center; align-items: center; text-align: center; min-width: 132px; }
+      .hud-label {
+        font-size: 11px;
+        letter-spacing: 0.12em;
+        color: var(--ink-dim);
+        font-weight: 700;
+      }
+      .hud-card strong {
+        font-size: clamp(24px, 4.6vw, 32px);
+        line-height: 1.08;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.02em;
+        color: #fff;
+      }
+      .depth-card strong small {
+        font-size: 0.5em;
+        font-weight: 700;
+        color: var(--ink-soft);
+        margin-left: 2px;
+      }
+      .hud-sub { font-size: 12px; color: var(--ink-soft); font-weight: 600; margin-top: 1px; }
+
+      .hud-actions { justify-self: end; display: flex; gap: 8px; pointer-events: auto; }
+      .icon-btn {
+        width: 46px;
+        height: 46px;
+        border-radius: 50%;
+        border: 1px solid var(--panel-border);
+        background: var(--panel);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        pointer-events: auto;
+        transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+      }
+      .icon-btn:hover { background: rgba(14, 44, 62, 0.9); border-color: rgba(160, 232, 255, 0.32); }
+      .icon-btn:active { transform: scale(0.94); }
+      .icon-btn svg { width: 21px; height: 21px; display: block; }
+      .icon-btn:focus-visible, .btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+
+      .zone-banner {
+        position: absolute;
+        top: calc(116px + env(safe-area-inset-top));
+        left: 50%;
+        transform: translate(-50%, -6px);
+        opacity: 0;
+        transition: opacity 0.45s ease, transform 0.45s ease;
+        background: linear-gradient(180deg, rgba(5, 28, 42, 0.84), rgba(3, 18, 28, 0.84));
+        border: 1px solid rgba(140, 225, 255, 0.22);
+        padding: 8px 18px;
+        border-radius: 999px;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        color: #dff6ff;
+        white-space: nowrap;
+        pointer-events: none;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3);
+      }
+      .zone-banner.show { opacity: 1; transform: translate(-50%, 0); }
+
+      .hud-bottom {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        padding: 0 16px calc(16px + env(safe-area-inset-bottom));
+      }
+      .tutorial-chip {
+        background: rgba(4, 20, 30, 0.74);
+        border: 1px solid rgba(160, 232, 255, 0.14);
+        color: #cfeeff;
+        font-size: 13px;
+        font-weight: 600;
+        padding: 8px 14px;
+        border-radius: 999px;
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        transition: opacity 0.5s ease, transform 0.5s ease;
+      }
+      .tutorial-chip.gone { opacity: 0; transform: translateY(6px); }
+
+      .fuel-card {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        border-radius: 999px;
+        padding: 8px 14px 8px 14px;
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        width: min(360px, 80vw);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+        transition: border-color 0.25s, box-shadow 0.25s;
+      }
+      .fuel-icon { color: var(--amber); display: grid; place-items: center; flex: none; }
+      .fuel-icon svg { width: 20px; height: 20px; display: block; }
+      .fuel-track {
+        flex: 1;
+        height: 10px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.09);
+        overflow: hidden;
+        box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+      }
+      .fuel-fill {
+        height: 100%;
+        width: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #ff9f43 0%, #ffd27a 55%, #fff1c2 100%);
+        transform-origin: left center;
+        transform: scaleX(0.8);
+        box-shadow: 0 0 14px rgba(255, 190, 90, 0.55);
+      }
+      .fuel-pct {
+        font-size: 13px;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        color: #ffe6b3;
+        min-width: 38px;
+        text-align: right;
+      }
+      .fuel-card.low { border-color: rgba(255, 110, 110, 0.55); animation: low-pulse 1s ease-in-out infinite; }
+      .fuel-card.low .fuel-fill { background: linear-gradient(90deg, #ff5d5d, #ff8f6e); box-shadow: 0 0 16px rgba(255, 90, 90, 0.7); }
+      .fuel-card.low .fuel-pct, .fuel-card.low .fuel-icon { color: #ff9d9d; }
+      @keyframes low-pulse {
+        0%, 100% { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25), 0 0 0 0 rgba(255, 90, 90, 0); }
+        50% { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25), 0 0 22px 4px rgba(255, 90, 90, 0.35); }
+      }
+
+      /* ---------- Overlays ---------- */
+      .overlay { position: fixed; inset: 0; z-index: 20; display: flex; }
+
+      .title-overlay {
+        align-items: flex-end;
+        justify-content: center;
+        padding: max(18px, env(safe-area-inset-top)) 18px calc(22px + env(safe-area-inset-bottom));
+        background: linear-gradient(180deg, rgba(2, 10, 18, 0) 0%, rgba(2, 10, 18, 0.36) 32%, rgba(2, 10, 18, 0.88) 62%, rgba(2, 10, 18, 0.97) 100%);
+        overflow-y: auto;
+      }
+      .title-card { width: min(100%, 500px); padding-bottom: 4px; }
+
+      @media (min-width: 860px) and (min-height: 640px) {
+        .title-overlay {
+          align-items: center;
+          justify-content: flex-start;
+          padding-left: clamp(48px, 7vw, 118px);
+          padding-right: 24px;
+          background: linear-gradient(90deg, rgba(2, 10, 18, 0.94) 0%, rgba(2, 10, 18, 0.74) 38%, rgba(2, 10, 18, 0.14) 66%, rgba(2, 10, 18, 0) 82%);
+        }
+        .title-card { width: min(46vw, 500px); }
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 10px;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        color: #8fe9ff;
+        background: rgba(10, 46, 64, 0.55);
+        border: 1px solid rgba(120, 225, 255, 0.22);
+        padding: 6px 12px;
+        border-radius: 999px;
+      }
+      .eyebrow::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--cyan);
+        box-shadow: 0 0 10px var(--cyan);
+      }
+
+      h1 {
+        margin: 0;
+        font-size: clamp(48px, 10vw, 82px);
+        line-height: 1.02;
+        font-weight: 900;
+        letter-spacing: -0.04em;
+        color: #fff7e6;
+        text-shadow: 0 0 28px rgba(255, 190, 90, 0.38), 0 2px 0 rgba(120, 60, 0, 0.25);
+      }
+      .tagline {
+        margin: 10px 0 20px;
+        font-size: clamp(16px, 2.2vw, 19px);
+        font-weight: 600;
+        color: #ffe3a8;
+        letter-spacing: -0.01em;
+      }
+
+      .howto { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 9px; }
+      .howto li { display: flex; align-items: center; gap: 12px; }
+      .howto-icon {
+        flex: none;
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        background: rgba(10, 42, 60, 0.68);
+        border: 1px solid rgba(140, 225, 255, 0.16);
+        display: grid;
+        place-items: center;
+        color: var(--cyan);
+      }
+      .howto-icon svg { width: 20px; height: 20px; display: block; }
+      .howto li:nth-child(2) .howto-icon { color: var(--amber); }
+      .howto li:nth-child(3) .howto-icon { color: #ff9bb8; }
+      .howto strong { display: block; font-size: 14.5px; font-weight: 700; color: #f2fbff; line-height: 1.35; }
+      .howto .howto-sub { display: block; font-size: 12.5px; color: #93b8c6; font-weight: 500; margin-top: 1px; }
+
+      .record-line { display: flex; align-items: baseline; gap: 10px; margin: 0 0 16px; font-size: 13.5px; }
+      .record-label { color: var(--ink-dim); font-weight: 700; letter-spacing: 0.04em; }
+      .record-line strong { color: #ffe3a8; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+      .btn {
+        position: relative;
+        appearance: none;
+        border: 0;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 56px;
+        padding: 0 28px;
+        border-radius: 18px;
+        font-size: 17px;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+        transition: transform 0.12s ease, filter 0.15s ease, background 0.15s ease;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .btn:active { transform: scale(0.975); }
+      .btn-primary {
+        background: linear-gradient(180deg, #ffe29a 0%, #ffbe5c 100%);
+        color: #3a2000;
+        box-shadow: 0 12px 30px rgba(255, 170, 60, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+        width: 100%;
+        max-width: 320px;
+      }
+      .btn-primary:hover { filter: brightness(1.05); }
+      .btn-primary svg { width: 20px; height: 20px; }
+      .btn-ghost {
+        background: rgba(12, 40, 56, 0.72);
+        border: 1px solid rgba(150, 225, 255, 0.22);
+        color: #e9f8ff;
+      }
+      .btn-ghost:hover { background: rgba(18, 54, 74, 0.85); }
+      .btn-text { background: transparent; color: #9cc2d0; min-height: 44px; padding: 0 14px; font-size: 14.5px; font-weight: 600; }
+      .btn-text:hover { color: #d9f3ff; }
+
+      .btn-pulse::after {
+        content: "";
+        position: absolute;
+        inset: -3px;
+        border-radius: 21px;
+        border: 2px solid rgba(255, 213, 128, 0.85);
+        pointer-events: none;
+        animation: btn-pulse 1.9s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+      }
+      @keyframes btn-pulse {
+        0% { transform: scale(1); opacity: 0.85; }
+        65% { transform: scale(1.085, 1.16); opacity: 0; }
+        100% { transform: scale(1.085, 1.16); opacity: 0; }
+      }
+
+      .key-hint { margin: 10px 0 0; font-size: 12.5px; color: #86a9b7; font-weight: 500; }
+
+      .updates-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin: 8px 0 0 2px;
+        padding: 6px 10px;
+        min-height: 36px;
+        border: 0;
+        border-radius: 10px;
+        background: transparent;
+        color: #9cc2d0;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: underline;
+        text-decoration-color: rgba(156, 194, 208, 0.4);
+        text-underline-offset: 4px;
+        transition: color 0.15s ease, background 0.15s ease;
+      }
+      .updates-link:hover { color: #e3f6ff; background: rgba(255, 255, 255, 0.05); }
+      .updates-link:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+      /* pause / game over */
+      .center-overlay {
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: rgba(2, 9, 16, 0.64);
+        backdrop-filter: blur(7px);
+        -webkit-backdrop-filter: blur(7px);
+        overflow-y: auto;
+      }
+      .panel {
+        width: min(100%, 430px);
+        background: linear-gradient(180deg, rgba(8, 34, 50, 0.94), rgba(4, 20, 32, 0.96));
+        border: 1px solid rgba(150, 228, 255, 0.2);
+        border-radius: 28px;
+        padding: 26px 24px 22px;
+        text-align: center;
+        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      }
+      .panel .eyebrow { margin-bottom: 8px; }
+      .panel h2 {
+        margin: 4px 0 6px;
+        font-size: clamp(28px, 6vw, 36px);
+        font-weight: 900;
+        letter-spacing: -0.03em;
+        color: #fff7e6;
+      }
+      .panel-desc { margin: 0 0 20px; color: #a8cbd8; font-size: 14.5px; }
+
+      .result-score { margin: 14px 0 18px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+      .result-score strong {
+        font-size: clamp(48px, 12vw, 64px);
+        line-height: 1;
+        font-weight: 900;
+        letter-spacing: -0.03em;
+        color: #ffe29a;
+        font-variant-numeric: tabular-nums;
+        text-shadow: 0 0 26px rgba(255, 190, 90, 0.32);
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 4px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: linear-gradient(180deg, #ffe29a, #ffbe5c);
+        color: #3a2000;
+        font-size: 12.5px;
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        box-shadow: 0 6px 18px rgba(255, 170, 60, 0.3);
+      }
+      .result-best { margin-top: 4px; font-size: 13px; color: #9fc3d1; font-weight: 600; }
+      .result-best b { color: #dff4ff; font-weight: 800; }
+
+      .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 20px; }
+      .stats-grid > div {
+        background: rgba(255, 255, 255, 0.045);
+        border: 1px solid rgba(150, 225, 255, 0.1);
+        border-radius: 16px;
+        padding: 10px 6px 11px;
+      }
+      .stats-grid dt { font-size: 11px; font-weight: 700; color: #8fb4c2; letter-spacing: 0.02em; margin-bottom: 4px; white-space: nowrap; }
+      .stats-grid dd { margin: 0; font-size: 16px; font-weight: 800; color: #f2fbff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+      .panel .btn-row { display: grid; gap: 9px; }
+      .panel .btn { width: 100%; max-width: none; }
+      .panel .btn-ghost, .panel .btn-text { min-height: 48px; font-size: 15px; }
+
+      /* update history modal */
+      #updates-screen { z-index: 30; }
+      .updates-panel { text-align: left; max-height: min(84vh, 640px); display: flex; flex-direction: column; }
+      .updates-panel .eyebrow { align-self: flex-start; }
+      .updates-panel h2 { margin-top: 2px; }
+      .updates-scroll { overflow-y: auto; min-height: 0; margin: 12px 0 16px; padding-right: 4px; overscroll-behavior: contain; }
+      .updates-scroll:focus-visible { outline: 2px solid var(--cyan); outline-offset: 4px; border-radius: 10px; }
+      .updates-entry { padding: 12px 14px; border-radius: 16px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(150, 225, 255, 0.1); }
+      .updates-entry + .updates-entry { margin-top: 10px; }
+      .updates-entry time { display: block; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; color: #ffd27a; margin-bottom: 6px; }
+      .updates-entry h3 { margin: 0 0 6px; font-size: 15px; font-weight: 800; color: #f2fbff; }
+      .updates-entry ul { margin: 0; padding-left: 18px; display: grid; gap: 5px; color: #b7d6e2; font-size: 13px; line-height: 1.5; }
+      .updates-entry li::marker { color: #6ff3ff; }
+
+      /* ---------- Responsive & motion ---------- */
+      @media (max-width: 520px) {
+        .hud-top { gap: 6px; padding-left: calc(10px + env(safe-area-inset-left)); padding-right: calc(10px + env(safe-area-inset-right)); }
+        .hud-card { padding: 7px 11px 8px; border-radius: 15px; }
+        .score-card { min-width: 0; }
+        .depth-card { min-width: 106px; }
+        .hud-sub { font-size: 11px; }
+        .icon-btn { width: 42px; height: 42px; }
+        .hud-actions { gap: 6px; }
+        .title-card .howto { gap: 8px; margin-bottom: 14px; }
+        .howto strong { font-size: 13.5px; }
+        .howto .howto-sub { font-size: 12px; }
+        .tagline { margin-bottom: 14px; }
+        .btn { min-height: 52px; }
+        .zone-banner { top: calc(104px + env(safe-area-inset-top)); font-size: 13px; padding: 7px 15px; }
+      }
+
+      @media (max-height: 720px) and (max-width: 859px) {
+        .title-overlay { padding-top: 10px; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+        h1 { font-size: clamp(40px, 11vw, 56px); }
+        .tagline { margin: 6px 0 12px; font-size: 15px; }
+        .howto { gap: 6px; margin-bottom: 12px; }
+        .howto-icon { width: 32px; height: 32px; border-radius: 10px; }
+        .howto .howto-sub { display: none; }
+        .record-line { margin-bottom: 12px; }
+        .key-hint { display: none; }
+        .panel { padding: 20px 18px 18px; }
+        .result-score { margin: 8px 0 12px; }
+        .stats-grid { margin-bottom: 14px; }
+      }
+
+      @media (max-height: 640px) {
+        .title-overlay { padding-top: 8px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+        .eyebrow { margin-bottom: 6px; padding: 4px 10px; font-size: 11px; }
+        h1 { font-size: clamp(36px, 10vh, 48px); }
+        .tagline { margin: 4px 0 10px; font-size: 14px; }
+        .howto { gap: 5px; margin-bottom: 10px; }
+        .howto-icon { width: 28px; height: 28px; border-radius: 9px; }
+        .howto-icon svg { width: 16px; height: 16px; }
+        .howto strong { font-size: 12.5px; }
+        .howto .howto-sub { display: none; }
+        .record-line { margin-bottom: 10px; font-size: 12.5px; }
+        .btn { min-height: 46px; font-size: 15.5px; border-radius: 15px; }
+        .key-hint { display: none; }
+      }
+
+      /* Short landscape screens (phones on their side): title at left, sea at right */
+      @media (min-width: 700px) and (max-height: 520px) and (orientation: landscape) {
+        .title-overlay {
+          align-items: center;
+          justify-content: flex-start;
+          padding: 10px 20px calc(10px + env(safe-area-inset-bottom)) clamp(32px, 5vw, 64px);
+          background: linear-gradient(90deg, rgba(2, 10, 18, 0.94) 0%, rgba(2, 10, 18, 0.74) 40%, rgba(2, 10, 18, 0.12) 68%, rgba(2, 10, 18, 0) 84%);
+        }
+        .title-card { width: min(48vw, 460px); }
+        .title-card .key-hint { display: block; margin-top: 6px; }
+        .title-card .btn-primary { max-width: 300px; }
+      }
+
+      @media (hover: none) and (pointer: coarse) {
+        .key-hint { display: none; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .btn-pulse::after { animation: none; opacity: 0.5; transform: scale(1.035); }
+        .fuel-card.low { animation: none; }
+        .zone-banner, .tutorial-chip, .hud { transition-duration: 0.01ms; }
+      }
+    </style>
+  </head>
+  <body data-scene="title">
+    <canvas id="game" aria-label="심해 등불 게임 화면"></canvas>
+
+    <div id="hud" class="hud" aria-hidden="true">
+      <div class="hud-top">
+        <div class="hud-card score-card">
+          <span class="hud-label">점수</span>
+          <strong id="score">0</strong>
+          <span class="hud-sub">최고 <span id="best-inline">0</span></span>
+        </div>
+        <div class="hud-card depth-card">
+          <span class="hud-label">수심</span>
+          <strong><span id="depth">0</span><small>m</small></strong>
+          <span class="hud-sub" id="zone-label">햇살의 수면</span>
+        </div>
+        <div class="hud-actions">
+          <button id="mute-btn" class="icon-btn" type="button" aria-label="소리 끄기" aria-pressed="false">
+            <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor" stroke="none" />
+              <path d="M16.5 8.5a5 5 0 0 1 0 7" />
+              <path d="M19 6a8.5 8.5 0 0 1 0 12" />
+            </svg>
+            <svg id="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+              <path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor" stroke="none" />
+              <path d="M16.5 9.5l5 5" />
+              <path d="M21.5 9.5l-5 5" />
+            </svg>
+          </button>
+          <button id="pause-btn" class="icon-btn" type="button" aria-label="일시정지">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="5" width="4.5" height="14" rx="1.6" />
+              <rect x="13.5" y="5" width="4.5" height="14" rx="1.6" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="zone-banner" class="zone-banner" aria-hidden="true"><span id="zone-banner-text"></span></div>
+
+      <div class="hud-bottom">
+        <div id="tutorial-chip" class="tutorial-chip">누르고 있으면 상승 · 떼면 가라앉아요</div>
+        <div class="fuel-card" id="fuel-meter" role="meter" aria-label="등불" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80">
+          <span class="fuel-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2.3c.6 3.4-1.5 5.2-2.9 6.9C7.9 10.7 6.8 12.3 6.8 14.5A5.3 5.3 0 0 0 12 19.8a5.3 5.3 0 0 0 5.2-5.1c0-2.4-1.2-4.3-2.7-6-.3 1-.9 1.8-1.8 2.3-.1-3.2-.4-6-.7-8.7Z" />
+              <path d="M12 21.4a3.1 3.1 0 0 0 3.1-3c0-1.6-1-2.7-2-3.8-.8 1-1.7 1.8-2.4 2.6-.5.6-.7 1.2-.7 2a3 3 0 0 0 2 2.2Z" fill="rgba(255,255,255,.5)" />
+            </svg>
+          </span>
+          <div class="fuel-track"><div id="fuel-fill" class="fuel-fill"></div></div>
+          <span id="fuel-pct" class="fuel-pct">80%</span>
+        </div>
+      </div>
+    </div>
+
+    <section id="title-screen" class="overlay title-overlay" aria-labelledby="game-title">
+      <div class="title-card">
+        <p class="eyebrow">한 손가락 심해 탐험</p>
+        <h1 id="game-title">심해 등불</h1>
+        <p class="tagline">등불이 꺼지기 전에, 더 깊이.</p>
+        <ul class="howto">
+          <li>
+            <span class="howto-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5" /><path d="M6 11l6-6 6 6" /></svg>
+            </span>
+            <div><strong>누르고 있으면 상승, 떼면 가라앉아요</strong><span class="howto-sub">화면 길게 누르기 · Space · ↑</span></div>
+          </li>
+          <li>
+            <span class="howto-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l2.2 6.1 6.3 2.2-6.3 2.2L12 19.1l-2.2-6.1-6.3-2.2 6.3-2.2L12 2.5Z" /><circle cx="19" cy="18.5" r="1.6" /></svg>
+            </span>
+            <div><strong>빛나는 플랑크톤을 모아 등불을 채워요</strong><span class="howto-sub">황금 플랑크톤은 크게 회복</span></div>
+          </li>
+          <li>
+            <span class="howto-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l9 15H3L12 4Z" /><path d="M12 10v4" /><circle cx="12" cy="16.6" r=".8" fill="currentColor" stroke="none" /></svg>
+            </span>
+            <div><strong>해파리와 심해어는 피하세요</strong><span class="howto-sub">부딪히면 등불이 확 줄어요</span></div>
+          </li>
+        </ul>
+        <p class="record-line"><span class="record-label">최고 기록</span><strong id="title-best">아직 기록이 없어요</strong></p>
+        <button id="start-btn" class="btn btn-primary btn-pulse" type="button">
+          잠수 시작
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+        </button>
+        <p class="key-hint">Space / Enter로도 시작할 수 있어요</p>
+        <div><button id="updates-btn" class="updates-link" type="button">업데이트 내역</button></div>
+      </div>
+    </section>
+
+    <section id="pause-screen" class="overlay center-overlay" aria-labelledby="pause-title" hidden>
+      <div class="panel" role="dialog" aria-modal="true">
+        <p class="eyebrow">잠시 멈춤</p>
+        <h2 id="pause-title">일시정지</h2>
+        <p class="panel-desc">숨을 고르는 중…</p>
+        <div class="btn-row">
+          <button id="resume-btn" class="btn btn-primary btn-pulse" type="button">계속하기</button>
+          <button id="restart-from-pause-btn" class="btn btn-ghost" type="button">다시 시작</button>
+          <button id="quit-from-pause-btn" class="btn btn-text" type="button">처음으로</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="gameover-screen" class="overlay center-overlay" aria-labelledby="gameover-title" hidden>
+      <div class="panel gameover-panel" role="dialog" aria-modal="true">
+        <p class="eyebrow">잠수 종료</p>
+        <h2 id="gameover-title">등불이 꺼졌어요</h2>
+        <div class="result-score">
+          <span class="hud-label">이번 잠수 점수</span>
+          <strong id="final-score">0</strong>
+          <span id="record-badge" class="badge" hidden>새 최고 기록!</span>
+          <span class="result-best">최고 기록 <b id="final-best">0</b>점</span>
+        </div>
+        <dl class="stats-grid">
+          <div><dt>도달 깊이</dt><dd id="stat-depth">0m</dd></div>
+          <div><dt>모은 플랑크톤</dt><dd id="stat-plankton">0마리</dd></div>
+          <div><dt>버틴 시간</dt><dd id="stat-time">0초</dd></div>
+        </dl>
+        <div class="btn-row">
+          <button id="retry-btn" class="btn btn-primary btn-pulse" type="button">다시 도전</button>
+          <button id="home-btn" class="btn btn-ghost" type="button">처음으로</button>
+        </div>
+        <p class="key-hint">Space / Enter로 다시 도전</p>
+      </div>
+    </section>
+
+    <section id="updates-screen" class="overlay center-overlay updates-overlay" aria-labelledby="updates-title" hidden>
+      <div class="panel updates-panel" role="dialog" aria-modal="true">
+        <p class="eyebrow">기록</p>
+        <h2 id="updates-title">업데이트 내역</h2>
+        <div class="updates-scroll" tabindex="0">
+          <article class="updates-entry">
+            <time datetime="2026-12-18">2026-12-18</time>
+            <h3>심해 등불 첫 제작</h3>
+            <ul>
+              <li>한 손가락으로 상승·하강하고 좌우로 헤엄치는 심해 탐험 게임을 만들었습니다.</li>
+              <li>플랑크톤과 황금 플랑크톤을 모아 등불을 채우고 점수를 얻습니다.</li>
+              <li>해파리와 심해어를 피해 수심 5단계 구역을 탐험합니다.</li>
+              <li>최고 기록 저장, 일시정지, 소리 설정, 모바일 터치 조작을 넣었습니다.</li>
+            </ul>
+          </article>
+        </div>
+        <button id="updates-close-btn" class="btn btn-primary" type="button">닫기</button>
+      </div>
+    </section>
+
+    <div id="live-region" class="sr-only" aria-live="polite"></div>
+
+    <script type="module" src="game.js"></script>
+  </body>
+</html>

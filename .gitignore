@@ -1,0 +1,11 @@
+.ohmygame/*
+!.ohmygame/canvas/
+!.ohmygame/media/
+!.ohmygame/assets.json
+.tmp/
+node_modules/
+dist/
+.DS_Store
+.env
+.env.*
+!.env.example
